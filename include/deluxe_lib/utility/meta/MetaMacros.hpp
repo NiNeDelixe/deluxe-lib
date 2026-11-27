@@ -20,6 +20,8 @@ public: \
     //virtual ~Class() = default; \
 private:
 
+#define DL_PRIVATE_CONSTRUCTOR(Class) DL_DISABLE_CONSTRUCTOR(Class)
+
 #define DL_DECLARE_CLASS(Class) \
     DL_SIMPLE_DECLARE_CLASS(Class) \
     DL_DISABLE_CONSTRUCTOR(Class)

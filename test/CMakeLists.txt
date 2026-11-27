@@ -48,6 +48,7 @@ target_link_libraries(
           deluxe_lib::deluxe_lib_options
           deluxe_lib::Math
           deluxe_lib::Core
+          deluxe_lib::utility
           Catch2::Catch2WithMain)
 
 deluxe_lib_configure_linker(tests)

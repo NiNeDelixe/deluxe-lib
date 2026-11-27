@@ -7,9 +7,9 @@
 
 #include <nlohmann/json.hpp>
 
-namespace serialization {
+namespace serialization 
+{
 
-// Формат = способ рендерить/парсить nlohmann::json в поток.
 class Format
 {
 public:
@@ -19,31 +19,42 @@ public:
     virtual bool read (std::istream& is, nlohmann::json& j) const = 0;
 };
 
-// ---- JSON: pretty или compact ----
 class JsonFormat : public Format
 {
 public:
-    explicit JsonFormat(int indent = 2) : indent_(indent) {}
+    explicit JsonFormat(int indent = 2) : m_indent(indent) {}
 
     const char* name() const noexcept override { return "json"; }
 
     void write(const nlohmann::json& j, std::ostream& os) const override
     {
-        if (indent_ < 0) os << j.dump();
-        else             os << j.dump(indent_);
+        if (m_indent < 0) 
+        {
+            os << j.dump();
+        }
+        else 
+        {
+            os << j.dump(m_indent);
+        }
     }
 
     bool read(std::istream& is, nlohmann::json& j) const override
     {
-        try { is >> j; return !j.is_null() || is.good() || is.eof(); }
-        catch (...) { return false; }
+        try 
+        { 
+            is >> j; 
+            return !j.is_null() || is.good() || is.eof(); 
+        }
+        catch (...) 
+        { 
+            return false; 
+        }
     }
 
 private:
-    int indent_;
+    int m_indent;
 };
 
-// ---- key=value строки ----
 class KeyValueFormat : public Format
 {
 public:
@@ -51,13 +62,22 @@ public:
 
     void write(const nlohmann::json& j, std::ostream& os) const override
     {
-        if (!j.is_object()) { os << j.dump() << '\n'; return; }
-        for (auto it = j.begin(); it != j.end(); ++it) {
+        if (!j.is_object()) 
+        { 
+            os << j.dump() << '\n'; return; 
+        }
+
+        for (auto it = j.begin(); it != j.end(); ++it) 
+        {
             os << it.key() << '=';
             if (it->is_string())
+            {
                 os << escape(it->get<std::string>());
+            }
             else
+            {
                 os << it->dump();
+            }
             os << '\n';
         }
     }
@@ -65,8 +85,10 @@ public:
     bool read(std::istream& is, nlohmann::json& j) const override
     {
         j = nlohmann::json::object();
+
         std::string line;
-        while (std::getline(is, line)) {
+        while (std::getline(is, line)) 
+        {
             if (line.empty()) continue;
             const auto eq = line.find('=');
             if (eq == std::string::npos) continue;
@@ -74,11 +96,12 @@ public:
             std::string key = line.substr(0, eq);
             std::string raw = line.substr(eq + 1);
 
-            // пробуем распарсить как скаляр JSON (число, true/false),
-            // если не вышло — считаем строкой с unescape.
-            try {
+            try 
+            {
                 j[key] = nlohmann::json::parse(raw);
-            } catch (...) {
+            } 
+            catch (...) 
+            {
                 j[key] = unescape(raw);
             }
         }
@@ -90,10 +113,20 @@ private:
     {
         std::string out;
         out.reserve(in.size());
-        for (char c : in) {
-            if      (c == '\\') out += "\\\\";
-            else if (c == '\n') out += "\\n";
-            else                out.push_back(c);
+        for (char c : in) 
+        {
+            if (c == '\\') 
+            {
+                out += "\\\\";
+            }
+            else if (c == '\n') 
+            {
+                out += "\\n";
+            }
+            else          
+            {      
+                out.push_back(c);
+            }
         }
         return out;
     }
@@ -102,13 +135,26 @@ private:
     {
         std::string out;
         out.reserve(in.size());
-        for (size_t i = 0; i < in.size(); ++i) {
-            if (in[i] == '\\' && i + 1 < in.size()) {
+        for (size_t i = 0; i < in.size(); ++i) 
+        {
+            if (in[i] == '\\' && i + 1 < in.size()) 
+            {
                 ++i;
-                if      (in[i] == 'n')  out.push_back('\n');
-                else if (in[i] == '\\') out.push_back('\\');
-                else                    out.push_back(in[i]);
-            } else {
+                if (in[i] == 'n')  
+                {
+                    out.push_back('\n');
+                }
+                else if (in[i] == '\\') 
+                {
+                    out.push_back('\\');
+                }
+                else
+                { 
+                    out.push_back(in[i]);
+                }
+            } 
+            else 
+            {
                 out.push_back(in[i]);
             }
         }
