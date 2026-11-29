@@ -1,6 +1,8 @@
 #ifndef SERIALIZATION_CODEC_HPP
 #define SERIALIZATION_CODEC_HPP
 
+#include "deluxe_lib/core/core.hpp"
+
 #include <cstdint>
 #include <functional>
 #include <istream>
@@ -11,8 +13,9 @@
 #include <type_traits>
 #include <typeinfo>
 #include <vector>
+#include <filesystem>
 
-#include "deluxe_lib/core/core.hpp"
+#include "deluxe_lib/serialization/Syntax.hpp"
 
 namespace serialization_detail 
 {
@@ -32,8 +35,8 @@ public:
     class Field : public serialization_detail::FieldBase
     {
     public:
-        virtual void write(const OBJECT& obj, std::ostream& os) const = 0;
-        virtual bool read(OBJECT& obj, std::istream& is) const = 0;
+        virtual void write(const OBJECT& obj, nlohmann::json& j) const = 0;
+        virtual bool read (OBJECT& obj, const nlohmann::json& j) const = 0;
         virtual bool applyDefault(OBJECT& obj) const = 0;
     };
 
@@ -44,213 +47,295 @@ private:
         using MemberPtr = T OBJECT::*;
 
         Derived& fieldOf(const char* name)
-        { name_ = name; return self(); }
-
-        Derived& optionalFieldOf(const char* name, const T& default_val)
-        { name_ = name; optional_ = true; default_ = default_val; return self(); }
-
-        Derived& forGetter(MemberPtr p)
-        { member_ = p; return self(); }
-
-        const char* name() const noexcept override
-        { return name_ ? name_ : ""; }
-
-        void write(const OBJECT& obj, std::ostream& os) const override
-        {
-            if (!member_) return;
-            writeValue(obj.*member_, os);
+        { 
+            m_name = name; 
+            return self(); 
         }
 
-        bool read(OBJECT& obj, std::istream& is) const override
+        Derived& optionalFieldOf(const char* name, const T& def)
+        { 
+            m_name = name; 
+            m_optional = true; 
+            m_default = def; 
+            return self(); 
+        }
+
+        Derived& forGetter(MemberPtr p)
+        { 
+            m_member = p; 
+            return self(); 
+        }
+
+        const char* name() const noexcept override
+        { 
+            return m_name ? m_name : ""; 
+        }
+
+        void write(const OBJECT& obj, nlohmann::json& j) const override
         {
-            if (!member_) return false;
-            T val{};
-            if (!readValue(val, is)) return false;
-            obj.*member_ = std::move(val);
+            if (!m_member || !m_name)
+            { 
+                return;
+            }
+
+            j[m_name] = toJson(obj.*m_member);
+        }
+
+        bool read(OBJECT& obj, const nlohmann::json& j) const override
+        {
+            if (!m_member || !m_name) 
+            {
+                return false;
+            }
+
+            auto it = j.find(m_name);
+
+            if (it == j.end()) 
+            {
+                return false;
+            }
+
+            T out{};
+
+            if (!fromJson(*it, out)) 
+            {
+                return false;
+            }
+
+            obj.*m_member = std::move(out);
             return true;
         }
 
         bool applyDefault(OBJECT& obj) const override
         {
-            if (!member_)       
+            if (!m_member)
+            {
                 return true;
-            if (!optional_)     
+            }
+
+            if (!m_optional) 
+            {
                 return false;
-            obj.*member_ = default_;
+            }
+
+            obj.*m_member = m_default;
             return true;
         }
-
+        
     private:
         Derived& self() noexcept { return static_cast<Derived&>(*this); }
 
-        static void writeValue(const T& v, std::ostream& os)
+        static nlohmann::json toJson(const T& v)
         {
-            if constexpr (std::is_same_v<T, std::string>) 
+            if constexpr (std::is_same_v<T, char>)
             {
-                for (char c : v) 
-                {
-                    switch (c) 
-                    {
-                        case '\\': os << "\\\\"; break;
-                        case '\n': os << "\\n";  break;
-                        default:   os << c;      break;
-                    }
-                }
-            } 
-            else if constexpr (std::is_same_v<T, bool>) 
+                return nlohmann::json(static_cast<int>(v));
+            }
+            else
             {
-                os << (v ? '1' : '0');
-            } 
-            else if constexpr (std::is_same_v<T, char>) 
-            {
-                os << static_cast<int>(v);
-            } 
-            else 
-            {
-                os << v;
+                return nlohmann::json(v);
             }
         }
 
-        static bool readValue(T& out, std::istream& is)
+        static bool fromJson(const nlohmann::json& json, T& out)
         {
-            if constexpr (std::is_same_v<T, std::string>) 
+            if constexpr (std::is_same_v<T, char>) 
             {
-                out.clear();
-                char c = 0;
-                while (is.get(c)) 
+                if (!json.is_number_integer()) 
                 {
-                    if (c == '\\') 
-                    {
-                        if (!is.get(c)) 
-                            return false;
-                        if (c == 'n')  
-                            out.push_back('\n');
-                        else if (c == '\\') 
-                            out.push_back('\\');
-                        else                
-                            out.push_back(c);
-                    } 
-                    else 
-                    {
-                        out.push_back(c);
-                    }
+                    return false;
                 }
+                out = static_cast<char>(json.get<int>());
+
                 return true;
             } 
             else if constexpr (std::is_same_v<T, bool>) 
             {
-                char c = 0;
-                if (!(is >> c)) 
-                    return false;
-                out = (c != '0');
-                return true;
+                if (json.is_boolean()) 
+                { 
+                    out = json.get<bool>(); 
+                    return true; 
+                }
+                if (json.is_number_integer()) 
+                { 
+                    out = (json.get<long long>() != 0); 
+                    return true; 
+                }
+                return false;
             } 
-            else if constexpr (std::is_same_v<T, char>) 
+            else if constexpr (std::is_integral_v<T>) 
             {
-                int v = 0;
-                if (!(is >> v)) 
+                if (!json.is_number_integer() && !json.is_number_unsigned()) 
+                {
                     return false;
-                out = static_cast<char>(v);
+                }
+                try 
+                { 
+                    out = json.get<T>(); 
+                    return true; 
+                }
+                catch (...) 
+                { 
+                    return false; 
+                }
+            } 
+            else if constexpr (std::is_floating_point_v<T>) 
+            {
+                if (!json.is_number()) 
+                {
+                    return false;
+                }
+                try
+                { 
+                    out = json.get<T>(); 
+                    return true; 
+                }
+                catch (...) 
+                { 
+                    return false; 
+                }
+            } 
+            else if constexpr (std::is_same_v<T, std::string>) 
+            {
+                if (!json.is_string()) 
+                {
+                    return false;
+                }
+                out = json.get<std::string>();
                 return true;
             } 
             else 
             {
-                return static_cast<bool>(is >> out);
+                try 
+                { 
+                    json.get_to(out); return true; 
+                }
+                catch (...) 
+                { 
+                    return false; 
+                }
             }
         }
 
-        const char* name_ = nullptr;
-        MemberPtr member_ = nullptr;
-        T default_{};
-        bool optional_ = false;
+    private:
+        const char* m_name = nullptr;
+        MemberPtr m_member = nullptr;
+        T m_default = {};
+        bool m_optional = false;
     };
 
 public:
-    struct BOOL  : Primitive<BOOL,   bool>        {};
-    struct BYTE  : Primitive<BYTE,   char>        {};
-    struct SHORT : Primitive<SHORT,  int16_t>     {};
-    struct INT   : Primitive<INT,    int32_t>     {};
-    struct LONG  : Primitive<LONG,   int64_t>     {};
-    struct FLOAT : Primitive<FLOAT,  float>       {};
-    struct DOUBLE: Primitive<DOUBLE, double>      {};
-    struct STRING: Primitive<STRING, std::string> {};
+    struct BOOL : Primitive<BOOL, bool> {};
+    struct BYTE : Primitive<BYTE, char> {};
+    struct SHORT : Primitive<SHORT, int16_t> {};
+    struct INT : Primitive<INT, int32_t> {};
+    struct LONG : Primitive<LONG, int64_t> {};
+    struct FLOAT : Primitive<FLOAT, float> {};
+    struct DOUBLE : Primitive<DOUBLE, double> {};
+    struct STRING : Primitive<STRING, std::string> {};
+    struct PATH : Primitive<PATH, std::filesystem::path> {};
 
 public:
     Codec() = default;
     ~Codec() = default;
 
-    void addField(std::shared_ptr<Field> field) { fields_.push_back(std::move(field)); }
-    void setFactory(std::function<std::unique_ptr<OBJECT>()> f) { factory_ = std::move(f); }
+    void setFormat(std::shared_ptr<serialization::Format> f)
+    { 
+        if (f) m_format = std::move(f); 
+    }
 
-    void serialize(const OBJECT& obj, std::ostream& os, const bool& is_json) const
+    const std::shared_ptr<serialization::Format>& format() const noexcept
+    { 
+        return m_format; 
+    }
+
+    void addField(std::shared_ptr<Field> field) 
+    { 
+        m_fields.push_back(std::move(field)); 
+    }
+    void setFactory(std::function<std::unique_ptr<OBJECT>()> f) 
+    { 
+        m_factory = std::move(f); 
+    }
+
+    void serialize(const OBJECT& obj, std::ostream& os) const
     {
-        for (const auto& f : fields_) 
+        nlohmann::json j = nlohmann::json::object();
+        for (auto& f : m_fields) 
         {
-            os << f->name() << '=';
-            f->write(obj, os);
-            os << '\n';
+            f->write(obj, j);
         }
+        m_format->write(j, os);
     }
 
     bool deserialize(OBJECT& obj, std::istream& is) const
     {
-        std::vector<bool> seen(fields_.size(), false);
+        nlohmann::json j;
 
-        std::string line;
-        while (std::getline(is, line)) 
+        if (!m_format->read(is, j)) 
         {
-            if (line.empty()) 
-                continue;
-            const auto eq = line.find('=');
-            if (eq == std::string::npos) 
-                continue;
-
-            const std::string key = line.substr(0, eq);
-            const std::string val = line.substr(eq + 1);
-
-            for (std::size_t i = 0; i < fields_.size(); ++i) 
-            {
-                if (key == fields_[i]->name()) 
-                {
-                    std::istringstream vs(val);
-                    if (!fields_[i]->read(obj, vs)) 
-                        return false;
-                    seen[i] = true;
-                    break;
-                }
-            }
+            return false;
+        }
+        if (!j.is_object())     
+        {    
+            return false;
         }
 
-        for (std::size_t i = 0; i < fields_.size(); ++i)
-            if (!seen[i] && !fields_[i]->applyDefault(obj)) 
+        std::vector<bool> seen(m_fields.size(), false);
+        for (std::size_t i = 0; i < m_fields.size(); ++i) 
+        {
+            if (j.contains(m_fields[i]->name())) 
+            {
+                if (!m_fields[i]->read(obj, j))
+                { 
+                    return false;
+                }
+                seen[i] = true;
+            }
+        }
+        for (std::size_t i = 0; i < m_fields.size(); ++i) 
+        {
+            if (!seen[i] && !m_fields[i]->applyDefault(obj)) 
+            {
                 return false;
-
+            }
+        }
         return true;
-    }
-
-    std::unique_ptr<OBJECT> create() const
-    {
-        if (factory_) 
-            return factory_();
-        if constexpr (std::is_default_constructible_v<OBJECT>)
-            return std::make_unique<OBJECT>();
-        else
-            return nullptr;
     }
 
     std::unique_ptr<OBJECT> deserializeNew(std::istream& is) const
     {
-        auto obj = create();
+        std::unique_ptr<OBJECT> obj;
+        if (m_factory) 
+        {
+            obj = m_factory();
+        }
+
+        if constexpr (std::is_default_constructible_v<OBJECT>) 
+        {
+            if (!obj) 
+            {
+                obj = std::make_unique<OBJECT>();
+            }
+        }
+
         if (!obj) 
+        {
             return nullptr;
+        }
+
         if (!deserialize(*obj, is)) 
+        {
             return nullptr;
+        }
+
         return obj;
     }
 
 private:
-    std::vector<std::shared_ptr<Field>> fields_;
-    std::function<std::unique_ptr<OBJECT>()> factory_;
+    std::vector<std::shared_ptr<Field>> m_fields;
+    std::function<std::unique_ptr<OBJECT>()> m_factory;
+    std::shared_ptr<serialization::Format> m_format = std::make_shared<serialization::JsonFormat>(/*indent=*/2);
 };
 
 #endif // SERIALIZATION_CODEC_HPP
