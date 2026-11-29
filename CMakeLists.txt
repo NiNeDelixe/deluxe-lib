@@ -27,6 +27,12 @@ project(
   HOMEPAGE_URL "https://github.com/NiNeDelixe/deluxe-lib"
   LANGUAGES CXX C)
 
+include(cmake/VSCodeSnippets.cmake)
+
+if(NOT PROJECT_IS_TOP_LEVEL)
+  deluxe_lib_copy_vscode_snippets()
+endif()
+
 include(cmake/PreventInSourceBuilds.cmake)
 include(cmake/Emscripten.cmake)
 include(ProjectOptions.cmake)
