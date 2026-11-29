@@ -16,9 +16,7 @@ private:
 #define DL_DISABLE_CONSTRUCTOR(Class) \
 private: \
     Class() = default; \
-public: \
-    //virtual ~Class() = default; \
-private:
+public:
 
 #define DL_DECLARE_CLASS(Class) \
     DL_SIMPLE_DECLARE_CLASS(Class) \

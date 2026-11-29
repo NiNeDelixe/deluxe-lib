@@ -101,6 +101,15 @@ function(deluxe_lib_setup_dependencies)
       #URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
     )
   endif()
+
+  if(NOT TARGET cnl)
+    cpmaddpackage(
+      NAME cnl
+      VERSION 1.1.2
+      GITHUB_REPOSITORY "johnmcfarlane/cnl"
+      SYSTEM YES
+    )
+  endif()
   
 
   # if(NOT TARGET ccache)
