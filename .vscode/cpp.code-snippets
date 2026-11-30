@@ -69,13 +69,31 @@
             "};"
         ]
     },
-    "Create game class": {
+    "Create base default class": {
+        "prefix": "class_dl_default",
+        "body": [
+            "#include \"deluxe_lib/core/core.hpp\"",
+            "",
+            "class ${1:$TM_FILENAME_BASE}",
+            "{",
+            "public:",
+            "    ${1:$TM_FILENAME_BASE}() = default;",
+            "    ~${1:$TM_FILENAME_BASE}() = default;",
+            "",
+            "private:",
+            "    $0",
+            "};"
+        ]
+    },
+    "Create base library class": {
         "prefix": "class_dl",
         "body": [
             "#include \"deluxe_lib/core/core.hpp\"",
             "",
             "class ${1:$TM_FILENAME_BASE}",
             "{",
+            "    DL_DELETE_COPY(${1:$TM_FILENAME_BASE})",
+            "",
             "public:",
             "    ${1:$TM_FILENAME_BASE}() = default;",
             "    ~${1:$TM_FILENAME_BASE}() = default;",

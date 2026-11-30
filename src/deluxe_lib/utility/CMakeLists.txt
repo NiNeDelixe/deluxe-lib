@@ -9,7 +9,7 @@ target_include_directories(deluxe_lib.Utility
         ${PROJECT_SOURCE_DIR}/include/utility
 )
 
-add_library(deluxe_lib::utility ALIAS deluxe_lib.Utility)
+add_library(deluxe_lib::Utility ALIAS deluxe_lib.Utility)
 
 target_link_libraries(deluxe_lib.Utility 
   PRIVATE 
